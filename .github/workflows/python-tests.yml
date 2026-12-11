@@ -1,0 +1,79 @@
+name: Python Server Report Tests
+
+on:
+  push:
+    branches:
+      - main
+      - feature/server-report
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check Python syntax
+        run: python -m py_compile inventory.py
+
+      - name: Run server report
+        run: python inventory.py
+
+      - name: Validate terminal output
+        run: |
+          python - <<'PY'
+          expected = [
+              "Servers: 7",
+              "Running: 5",
+              "Stopped: 2",
+              "Missing owner tag: web-03, cache-01",
+              "High CPU (80%+): web-01, cache-01",
+              "Report saved to report.csv",
+          ]
+
+          import subprocess
+
+          result = subprocess.run(
+              ["python", "inventory.py"],
+              capture_output=True,
+              text=True,
+              check=True,
+          )
+
+          for line in expected:
+              if line not in result.stdout:
+                  raise AssertionError(f"Expected output not found: {line}")
+
+          print("Terminal output matches all expected results.")
+          PY
+
+      - name: Validate generated CSV
+        run: |
+          python - <<'PY'
+          import csv
+
+          expected = [
+              {"name": "web-01", "env": "prod", "status": "running", "cpu": "91"},
+              {"name": "cache-01", "env": "prod", "status": "running", "cpu": "83"},
+          ]
+
+          with open("report.csv", newline="", encoding="utf-8") as file:
+              actual = list(csv.DictReader(file))
+
+          if actual != expected:
+              raise AssertionError(
+                  f"CSV does not match expected rows.\nExpected: {expected}\nActual: {actual}"
+              )
+
+          print("Generated CSV matches the expected report.")
+          PY
